@@ -270,12 +270,24 @@
                 Descripción de la mascota
                 <span class="text-red-500">*</span>
               </label>
-              <textarea
-                v-model="petData.description"
-                rows="4"
-                class="w-full rounded-lg border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500"
-                placeholder="Describe su personalidad, historia, comportamiento..."
-              ></textarea>
+              <div class="flex gap-2">
+                <textarea
+                  v-model="petData.description"
+                  rows="4"
+                  class="w-full rounded-lg border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500"
+                  placeholder="Describe su personalidad, historia, comportamiento..."
+                ></textarea>
+                <button
+                  type="button"
+                  @click="generateAIDescription"
+                  :disabled="aiDescriptionLoading"
+                  class="shrink-0 self-end rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+                  title="Generar descripción con IA"
+                >
+                  <Icon v-if="!aiDescriptionLoading" name="heroicons:sparkles" class="h-5 w-5" />
+                  <Icon v-else name="heroicons:arrow-path" class="h-5 w-5 animate-spin" />
+                </button>
+              </div>
               <p class="mt-1 text-right text-xs text-gray-500">
                 {{ petData.description.length }} caracteres (mínimo 10)
               </p>
@@ -667,9 +679,10 @@ import { useRouter } from 'vue-router'
 import { ref, reactive, onMounted } from 'vue'
 import { useAuth } from '~/composables/useAuth'
 import { usePets } from '~/composables/usePets'
-import { useS3 } from '~/composables/useS3'
+import { useBlob } from '~/composables/useBlob'
 import { useInstagram } from '~/composables/useInstagram'
 import { useFeatures } from '~/composables/useFeatures'
+import { useCerebrasPetPhotoAnalysis } from '~/composables/useCerebrasPetPhotoAnalysis'
 import ModalAlert from '~/components/common/ModalAlert.vue'
 import LoadingButton from '~/components/ui/LoadingButton.vue'
 import { COMMON_LOCATIONS, DOG_BREEDS, CAT_BREEDS, AGE_OPTIONS } from '~/utils/petData'
@@ -687,7 +700,7 @@ const router = useRouter()
 // Composables
 const { user, isAuthenticated } = useAuth()
 const { createPet, loading: petsLoading } = usePets()
-const { uploadFileWithProgress } = useS3()
+const { uploadFileWithProgress } = useBlob()
 const { publishToInstagram, generateCaption } = useInstagram()
 const { isFeatureEnabled, ensureInitialized } = useFeatures()
 const loading = ref(false)
@@ -765,6 +778,44 @@ const generateRandomName = async () => {
     return
   }
   petData.name = getRandomPetName(petData.gender)
+}
+
+// === Generador de descripción con IA ===
+const aiDescriptionLoading = ref(false)
+const { isFeatureEnabled: checkAIFeature } = useFeatures()
+
+const generateAIDescription = async () => {
+  if (!checkAIFeature('aiDescription')) {
+    showModalAlert('warning', 'Función desactivada', 'La generación de descripciones con IA está desactivada. Contacta al administrador.')
+    return
+  }
+
+  if (!petData.typeValue || !petData.gender) {
+    showModalAlert('warning', 'Datos incompletos', 'Por favor selecciona el tipo y género de la mascota antes de generar la descripción.')
+    return
+  }
+
+  aiDescriptionLoading.value = true
+  try {
+    const response = await useCerebrasPetPhotoAnalysis({
+      description: petData.description || 'Mascota para adopción',
+      petData: {
+        type: petData.typeValue,
+        breed: petData.breed,
+        age: petData.ageValue,
+        gender: petData.gender,
+        size: petData.sizeValue
+      }
+    })
+    if (response?.analysis?.description) {
+      petData.description = response.analysis.description
+    }
+  } catch (error) {
+    console.error('Error generando descripción:', error)
+    showModalAlert('error', 'Error', 'No se pudo generar la descripción. Por favor intenta nuevamente.')
+  } finally {
+    aiDescriptionLoading.value = false
+  }
 }
 
 // === Helpers visuales ===
@@ -904,62 +955,64 @@ const submitForm = async () => {
       location: finalLocation,
     }
 
-    // Upload Main (versión recortada 4:3 para la web)
-    let mainImageUrl = ''
-    let ogImageUrl = ''
+    // Main, OG e Instagram son archivos independientes: súbelos en paralelo.
+    // Concurrencia 2 para no decodificar la misma imagen original demasiadas veces a la vez.
     const fileToUpload = mainImageFileWeb.value || mainImageFile.value
+    const ogFile = mainImageFileOg.value || mainImageFile.value
+    const igFile = mainImageFileWeb.value || mainImageFile.value
+
+    const mainTasks = []
+
     if (fileToUpload) {
-      const ext = 'jpg'
-      const fileName = `${userId}-main-${Date.now()}.${ext}`
-      mainImageUrl = await uploadFileWithProgress(
+      const fileName = `${userId}-main-${Date.now()}.jpg`
+      mainTasks.push(() => uploadFileWithProgress(
         fileToUpload,
         `pets/${userId}`,
         fileName,
         null,
         { optimize: true, quality: 0.95, maxWidthOrHeight: 1600 }
-      )
+      ))
     }
 
-    // Upload OG Image (1200x630 para OpenGraph)
-    const ogFile = mainImageFileOg.value || mainImageFile.value
     if (ogFile) {
       const ogFileName = `${userId}-og-${Date.now()}.jpg`
-      ogImageUrl = await uploadFileWithProgress(
+      mainTasks.push(() => uploadFileWithProgress(
         ogFile,
         `pets/${userId}`,
         ogFileName,
         null,
         { optimize: true, quality: 0.92, maxWidthOrHeight: 1300 }
-      )
+      ))
     }
 
-    // Upload versión JPEG para Instagram (Instagram no acepta WebP)
-    let instagramImageUrl = ''
-    const igFile = mainImageFileWeb.value || mainImageFile.value
     if (igFile) {
       const igFileName = `${userId}-ig-${Date.now()}.jpg`
-      instagramImageUrl = await uploadFileWithProgress(
+      mainTasks.push(() => uploadFileWithProgress(
         igFile,
         `pets/${userId}`,
         igFileName,
         null,
         { optimize: false } // ya es JPEG, evitamos conversión a WebP
-      )
+      ))
     }
 
-    // Upload Additionals
-    const additionalUrls = []
-    for (let i = 0; i < additionalImageFiles.value.length; i++) {
-      const file = additionalImageFiles.value[i]
-      const ext = file.name.split('.').pop()
-      const fileName = `${userId}-add-${i}-${Date.now()}.${ext}`
-      const url = await uploadFileWithProgress(file, `pets/${userId}`, fileName, null, {
-        optimize: true,
-        quality: 0.95,
-        maxWidthOrHeight: 1600,
-      })
-      additionalUrls.push(url)
-    }
+    const [mainImageUrl = '', ogImageUrl = '', instagramImageUrl = ''] =
+      await mapWithConcurrency(mainTasks, 2, (task) => task())
+
+    // Upload Additionals (orden preservado, concurrencia acotada)
+    const additionalUrls = await mapWithConcurrency(
+      additionalImageFiles.value,
+      3,
+      async (file, i) => {
+        const ext = file.name.split('.').pop()
+        const fileName = `${userId}-add-${i}-${Date.now()}.${ext}`
+        return uploadFileWithProgress(file, `pets/${userId}`, fileName, null, {
+          optimize: true,
+          quality: 0.95,
+          maxWidthOrHeight: 1600,
+        })
+      }
+    )
 
     // Payload
     const petToSave = {

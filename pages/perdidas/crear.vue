@@ -424,7 +424,7 @@ import { useAuth } from '~/composables/useAuth'
 import { useRouter, useRoute } from 'vue-router'
 import LoadingButton from '~/components/ui/LoadingButton.vue'
 import { useToast } from '~/composables/useToast'
-import { useS3 } from '~/composables/useS3'
+import { useBlob } from '~/composables/useBlob'
 import ModalAlert from '~/components/common/ModalAlert.vue'
 import { getRandomPetName } from '~/utils/petNames'
 import { resizeImageToExactSize } from '~/utils/imageCrop'
@@ -435,7 +435,7 @@ const { user, isAuthenticated, isAdmin } = useAuth()
 const router = useRouter()
 const route = useRoute()
 const { success: toastSuccess, error: toastError } = useToast()
-const { uploadFileWithProgress } = useS3()
+const { uploadFileWithProgress } = useBlob()
 
 // -- State --
 const loading = ref(false)
@@ -659,36 +659,35 @@ async function onConfirmPublish() {
   loading.value = true
 
   try {
-    const imageUrls = [...existingImages.value]
+    // Upload new files in parallel (bounded), preserving order and error tolerance
+    const newUrls = await mapWithConcurrency(files.value, 3, async (file, i) => {
+      const extMatch = file.name.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)
+      const ext = extMatch ? extMatch[1] : 'jpg'
+      const fileName = `${user.value.uid}-${Date.now()}-${i}.${ext}`
 
-    // Upload new files
-    if (files.value.length > 0) {
-      for (let i = 0; i < files.value.length; i++) {
-        const file = files.value[i]
-        const extMatch = file.name.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)
-        const ext = extMatch ? extMatch[1] : 'jpg'
-        const fileName = `${user.value.uid}-${Date.now()}-${i}.${ext}`
-
-        try {
-          const url = await uploadFileWithProgress(
-            file,
-            'lost-pets',
-            fileName,
-            (p) => {
-              // If we're editing and have existing images, offset the progress index
-              // actually, progress array only tracks NEW files in this impl if we are careful
-              progress.value[i] = p
-            },
-            { optimize: true, maxSizeMB: 1, quality: 0.8 }
-          )
-          progress.value[i] = 100
-          imageUrls.push(url)
-        } catch (uploadErr) {
-          console.error('Error subiendo imagen:', uploadErr)
-          toastError('Error', 'No se pudieron subir algunas imágenes.')
-        }
+      try {
+        const url = await uploadFileWithProgress(
+          file,
+          'lost-pets',
+          fileName,
+          (p) => {
+            progress.value[i] = p
+          },
+          { optimize: true, maxSizeMB: 1, quality: 0.8 }
+        )
+        progress.value[i] = 100
+        return url
+      } catch (uploadErr) {
+        console.error('Error subiendo imagen:', uploadErr)
+        toastError('Error', 'No se pudieron subir algunas imágenes.')
+        return null
       }
-    }
+    })
+
+    const imageUrls = [
+        ...existingImages.value,
+        ...newUrls.filter(Boolean),
+      ]
 
     // Si hay imágenes nuevas, usar la primera como OG recortada a 1200x630
     let ogImageUrl = ''

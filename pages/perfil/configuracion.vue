@@ -237,12 +237,12 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '~/composables/useAuth'
-import { useS3 } from '~/composables/useS3'
+import { useBlob } from '~/composables/useBlob'
 import LoadingButton from '~/components/ui/LoadingButton.vue'
 
 const router = useRouter()
 const { user, userProfile, updateProfile, isAuthenticated } = useAuth()
-const { uploadFile } = useS3()
+const { uploadFile } = useBlob()
 
 // State
 const loading = ref(true)

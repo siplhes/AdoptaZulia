@@ -100,7 +100,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useTablon } from '~/composables/useTablon'
-import { useS3 } from '~/composables/useS3'
+import { useBlob } from '~/composables/useBlob'
 
 definePageMeta({
   layout: 'admin',
@@ -109,7 +109,7 @@ definePageMeta({
 
 const router = useRouter()
 const { createEvento, error } = useTablon()
-const { uploadFile } = useS3()
+const { uploadFile } = useBlob()
 
 const loading = ref(false)
 const selectedFile = ref<File | null>(null)
@@ -136,7 +136,7 @@ const handleSubmit = async () => {
   let imageUrl = ''
   if (selectedFile.value) {
     try {
-      // Usar uploadFile que es el método correcto en useS3
+      // Usar uploadFile que es el método correcto en useBlob
       imageUrl = await uploadFile(selectedFile.value, 'eventos', selectedFile.value.name)
     } catch (e) {
       console.error('[Admin] Error al subir imagen de evento:', e)

@@ -8,6 +8,7 @@ const links = [
   { label: 'Publicar', to: '/publicar' },
   { label: 'Historias', to: '/historias' },
   { label: 'Donar', to: '/donaciones' },
+  { label: 'Nosotros', to: '/nosotros' },
 ]
 
 const legals = [

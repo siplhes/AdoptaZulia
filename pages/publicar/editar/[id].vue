@@ -224,11 +224,23 @@
                 Descripción
                 <span class="text-red-500">*</span>
               </label>
-              <textarea
-                v-model="petData.description"
-                rows="4"
-                class="w-full rounded-lg border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500"
-              />
+              <div class="flex gap-2">
+                <textarea
+                  v-model="petData.description"
+                  rows="4"
+                  class="w-full rounded-lg border-gray-300 shadow-sm focus:border-emerald-500 focus:ring-emerald-500"
+                />
+                <button
+                  type="button"
+                  @click="generateAIDescription"
+                  :disabled="aiDescriptionLoading"
+                  class="shrink-0 self-end rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+                  title="Generar descripción con IA"
+                >
+                  <Icon v-if="!aiDescriptionLoading" name="heroicons:sparkles" class="h-5 w-5" />
+                  <Icon v-else name="heroicons:arrow-path" class="h-5 w-5 animate-spin" />
+                </button>
+              </div>
               <p class="mt-1 text-right text-xs text-gray-500">
                 {{ petData.description.length }} caracteres
               </p>
@@ -603,7 +615,8 @@ import { useRouter, useRoute } from 'vue-router'
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useAuth } from '~/composables/useAuth'
 import { usePets } from '~/composables/usePets'
-import { useS3 } from '~/composables/useS3'
+import { useBlob } from '~/composables/useBlob'
+import { useCerebrasPetPhotoAnalysis } from '~/composables/useCerebrasPetPhotoAnalysis'
 import ModalAlert from '~/components/common/ModalAlert.vue'
 import LoadingButton from '~/components/ui/LoadingButton.vue'
 import { getRandomPetName } from '~/utils/petNames'
@@ -614,7 +627,7 @@ const router = useRouter()
 const route = useRoute()
 const { user, isAuthenticated, isAdmin } = useAuth()
 const { fetchPetById, updatePet } = usePets()
-const { uploadFileWithProgress } = useS3()
+const { uploadFileWithProgress } = useBlob()
 
 // State
 const petId = route.params.id
@@ -767,6 +780,44 @@ const generateRandomName = async () => {
   petData.name = getRandomPetName(petData.gender)
 }
 
+// === Generador de descripción con IA ===
+const aiDescriptionLoading = ref(false)
+const { isFeatureEnabled: checkAIFeature } = useFeatures()
+
+const generateAIDescription = async () => {
+  if (!checkAIFeature('aiDescription')) {
+    showModalAlert('warning', 'Función desactivada', 'La generación de descripciones con IA está desactivada. Contacta al administrador.')
+    return
+  }
+
+  if (!petData.typeValue || !petData.gender) {
+    showModalAlert('warning', 'Datos incompletos', 'Por favor selecciona el tipo y género de la mascota antes de generar la descripción.')
+    return
+  }
+
+  aiDescriptionLoading.value = true
+  try {
+    const response = await useCerebrasPetPhotoAnalysis({
+      description: petData.description || 'Mascota para adopción',
+      petData: {
+        type: petData.typeValue,
+        breed: petData.breed,
+        age: petData.ageValue,
+        gender: petData.gender,
+        size: petData.sizeValue
+      }
+    })
+    if (response?.analysis?.description) {
+      petData.description = response.analysis.description
+    }
+  } catch (error) {
+    console.error('Error generando descripción:', error)
+    showModalAlert('error', 'Error', 'No se pudo generar la descripción. Por favor intenta nuevamente.')
+  } finally {
+    aiDescriptionLoading.value = false
+  }
+}
+
 // === Helpers ===
 const updateTypeLabel = () => {
   const map = {
@@ -890,45 +941,53 @@ const submitUpdate = async () => {
   try {
     let newMainUrl = petData.image
 
-    // 1. Upload new Main Image if changed (versión 4:3 para web)
+    // 1. Main + OG en paralelo (concurrencia 2: comparten la imagen original)
     let ogImageUrl = petData.ogImage || ''
+    const mainTasks = []
+
     if (mainImageFile.value) {
       const fileToUpload = mainImageFileWeb.value || mainImageFile.value
-      const ext = 'jpg'
-      const fileName = `${petData.userId}-main-${Date.now()}.${ext}`
-      newMainUrl = await uploadFileWithProgress(
+      const fileName = `${petData.userId}-main-${Date.now()}.jpg`
+      mainTasks.push(() => uploadFileWithProgress(
         fileToUpload,
         `pets/${petData.userId}`,
         fileName,
         null,
         { optimize: true, quality: 0.95, maxWidthOrHeight: 1600 }
-      )
+      ))
 
       // Upload OG Image (1200x630)
       const ogFile = mainImageFileOg.value || mainImageFile.value
       if (ogFile) {
         const ogFileName = `${petData.userId}-og-${Date.now()}.jpg`
-        ogImageUrl = await uploadFileWithProgress(
+        mainTasks.push(() => uploadFileWithProgress(
           ogFile,
           `pets/${petData.userId}`,
           ogFileName,
           null,
           { optimize: true, quality: 0.98, maxWidthOrHeight: 1600 }
-        )
+        ))
       }
     }
 
-    // 2. Upload new Additional Images
-    const newAdditionalUrls = []
-    for (let i = 0; i < additionalImageFiles.value.length; i++) {
-      const file = additionalImageFiles.value[i]
-      const ext = file.name.split('.').pop()
-      const fileName = `${petData.userId}-add-${Date.now()}-${i}.${ext}`
-      const url = await uploadFileWithProgress(file, `pets/${petData.userId}`, fileName, null, {
-        optimize: true,
-      })
-      newAdditionalUrls.push(url)
+    if (mainTasks.length > 0) {
+      const uploaded = await mapWithConcurrency(mainTasks, 2, (task) => task())
+      newMainUrl = uploaded[0] ?? newMainUrl
+      if (uploaded[1]) ogImageUrl = uploaded[1]
     }
+
+    // 2. Upload new Additional Images (concurrencia acotada, orden preservado)
+    const newAdditionalUrls = await mapWithConcurrency(
+      additionalImageFiles.value,
+      3,
+      async (file, i) => {
+        const ext = file.name.split('.').pop()
+        const fileName = `${petData.userId}-add-${Date.now()}-${i}.${ext}`
+        return uploadFileWithProgress(file, `pets/${petData.userId}`, fileName, null, {
+          optimize: true,
+        })
+      }
+    )
 
     // 3. Construct Final Photos Array
     // Start with [Main Image]
@@ -951,7 +1010,7 @@ const submitUpdate = async () => {
     const updatePayload = {
       ...petData,
       image: newMainUrl,
-      ogImage: ogImageUrl || undefined,
+      ogImage: ogImageUrl || petData.ogImage || '',
       photos: finalPhotos,
       updatedAt: new Date().toISOString(),
     }

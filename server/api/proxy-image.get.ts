@@ -1,4 +1,4 @@
-import { createError, defineEventHandler, getQuery, setResponseHeader } from 'h3'
+import { createError, defineEventHandler, getQuery, sendWebResponse, setResponseHeader } from 'h3'
 
 export default defineEventHandler(async (event) => {
   try {
@@ -26,6 +26,7 @@ export default defineEventHandler(async (event) => {
       'nsfwclothesmaracaibo.s3.us-east-2.amazonaws.com',
       's3.us-east-2.amazonaws.com',
       'amazonaws.com',
+      'blob.vercel-storage.com',
       'cloudfront.net',
       'fbcdn.net',
       'akamaihd.net',
@@ -65,18 +66,26 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    // Leer el body como arrayBuffer y convertir a Buffer para devolverlo desde el endpoint
-    const arrayBuffer = await response.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-
-    // Establecer las cabeceras apropiadas
+    // Stream the image straight through instead of buffering it in the function
     const contentType = response.headers.get('content-type') || 'image/jpeg'
-    setResponseHeader(event, 'Content-Type', contentType)
-    setResponseHeader(event, 'Cache-Control', 'public, max-age=86400')
-    setResponseHeader(event, 'Access-Control-Allow-Origin', '*')
-    setResponseHeader(event, 'Cross-Origin-Resource-Policy', 'cross-origin')
+    const headers = new Headers({
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+    })
+    const etag = response.headers.get('etag')
+    if (etag) headers.set('ETag', etag)
 
-    // Devolver la imagen como buffer
+    if (response.body) {
+      return sendWebResponse(event, new Response(response.body, { status: 200, headers }))
+    }
+
+    // Fallback for responses without a readable stream
+    const buffer = Buffer.from(await response.arrayBuffer())
+    for (const [key, value] of headers.entries()) {
+      setResponseHeader(event, key, value)
+    }
     return buffer
   } catch (error: any) {
     console.error('Error al obtener la imagen:', error)

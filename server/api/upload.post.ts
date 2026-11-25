@@ -1,16 +1,11 @@
-import { readMultipartFormData } from 'h3'
-import { S3Service } from '~/services/S3Service'
+import { BlobService } from '~/services/BlobService'
 
 export default defineEventHandler(async (event) => {
   try {
     const config = useRuntimeConfig()
-    const s3Service = new S3Service({
-      region: config.public.awsRegion,
-      credentials: {
-        accessKeyId: config.public.awsAccessKey,
-        secretAccessKey: config.awsSecretKey,
-      },
-      bucketName: config.public.awsS3BucketName,
+    const blobService = new BlobService({
+      token: config.blobReadWriteToken ? String(config.blobReadWriteToken) : undefined,
+      storeId: config.blobStoreId ? String(config.blobStoreId) : undefined,
     })
     const formData = await readMultipartFormData(event)
 
@@ -41,7 +36,7 @@ export default defineEventHandler(async (event) => {
       type: fileField.type || deriveContentType(fileName),
     }
 
-    const fileUrl = await s3Service.uploadFile(file, folder, fileName)
+    const fileUrl = await blobService.uploadFile(file, folder, fileName)
 
     return { fileUrl }
   } catch (error: any) {

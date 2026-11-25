@@ -213,7 +213,7 @@ import { useRouter } from 'vue-router'
 import { useAuth } from '~/composables/useAuth'
 import { useAdoptionStories } from '~/composables/useAdoptionStories'
 import { usePets } from '~/composables/usePets'
-import { useS3 } from '~/composables/useS3'
+import { useBlob } from '~/composables/useBlob'
 import LoadingButton from '~/components/ui/LoadingButton.vue'
 import { useToast } from '~/composables/useToast'
 
@@ -222,7 +222,7 @@ const router = useRouter()
 const { user, isAuthenticated } = useAuth()
 const { createStory, hasUserStoryForPet } = useAdoptionStories()
 const { fetchUserPets } = usePets()
-const { uploadFileWithProgress } = useS3() // Updated to use progress capable uploader
+const { uploadFileWithProgress } = useBlob() // Updated to use progress capable uploader
 const { success: toastSuccess, error: toastError } = useToast()
 
 // State
@@ -379,15 +379,12 @@ const submitStory = async () => {
   uploadProgress.value = new Array(images.value.length).fill(0)
 
   try {
-    const imageUrls = []
-
-    // Upload images with progress
-    for (let i = 0; i < images.value.length; i++) {
-      const file = images.value[i]
+    // Upload images in parallel (bounded) with per-file progress
+    const imageUrls = await mapWithConcurrency(images.value, 3, async (file, i) => {
       const ext = file.name.split('.').pop()
       const fileName = `story-${user.value.uid}-${Date.now()}-${i}.${ext}`
 
-      const url = await uploadFileWithProgress(
+      return uploadFileWithProgress(
         file,
         'stories',
         fileName,
@@ -396,9 +393,7 @@ const submitStory = async () => {
         },
         { optimize: true, quality: 0.8 }
       )
-
-      imageUrls.push(url)
-    }
+    })
 
     const storyId = await createStory({
       title: storyData.value.title,

@@ -20,7 +20,7 @@ Este proyecto está construido con un stack moderno y eficiente:
 - **Framework**: [Nuxt 4](https://nuxt.com) (Vue 3)
 - **Estilos**: [Tailwind CSS](https://tailwindcss.com)
 - **Backend/BaaS**: [Firebase](https://firebase.google.com) (Auth, Firestore, Hosting)
-- **Almacenamiento**: AWS S3 (para imágenes optimizadas)
+- **Almacenamiento**: [Vercel Blob](https://vercel.com/docs/storage/vercel-blob) (para imágenes optimizadas)
 - **Validación**: Zod / VeeValidate (si aplica)
 
 ## 🚀 Requisitos Previos
@@ -34,15 +34,13 @@ Para colaborar, asegúrate de tener instalado:
 
 Para correr el proyecto localmente y probar tus cambios, necesitas configurar las variables de entorno.
 Crea un archivo `.env` en la raíz del proyecto basándote en las variables requeridas en `nuxt.config.ts`.
-_(Nota: Pide acceso a los mantenedores para obtener las credenciales de desarrollo si es necesario, o usa tu propio proyecto de Firebase/AWS para pruebas)_
+_(Nota: Pide acceso a los mantenedores para obtener las credenciales de desarrollo si es necesario, o usa tu propio proyecto de Firebase/Vercel para pruebas)_
 
 ```bash
-# AWS S3 Configuration
-AWS_SECRET_ACCESS_KEY=tu_secret_key
-AWS_REGION=us-east-2
-AWS_ACCESS_KEY_ID=tu_access_key
-AWS_S3_BUCKET_NAME=tu_bucket_name
-AWS_S3_BUCKET_DOMAIN=tu_bucket_domain
+# Vercel Blob Configuration
+BLOB_READ_WRITE_TOKEN=vercel_blob_rw_...
+# Opcional: host público del store (se deduce del token si se omite)
+# BLOB_PUBLIC_HOSTNAME=mi-store.public.blob.vercel-storage.com
 
 # Firebase Configuration
 FIREBASE_API_KEY=tu_api_key

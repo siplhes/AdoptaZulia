@@ -37,6 +37,115 @@
       </div>
     </div>
 
+    <!-- AI Features -->
+    <div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+      <div class="mb-4 flex items-center justify-between">
+        <h2 class="text-lg font-semibold text-gray-900">Funcionalidades de IA</h2>
+        <NuxtLink
+          to="/admin/features"
+          class="text-sm font-medium text-emerald-600 hover:text-emerald-700"
+        >
+          Configurar →
+        </NuxtLink>
+      </div>
+
+      <p class="mb-4 text-sm text-gray-600">
+        Activa o desactiva las funciones de inteligencia artificial
+      </p>
+
+      <div class="space-y-3">
+        <div class="flex items-center justify-between rounded-lg border border-gray-200 p-4">
+          <div class="flex items-center gap-3">
+            <Icon name="mdi:robot" class="h-5 w-5 text-purple-600" />
+            <div>
+              <p class="font-medium text-gray-900">Generación de Descripciones</p>
+              <p class="text-sm text-gray-500">Genera descripciones de mascotas con IA</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span :class="aiFeatures.aiDescription ? 'text-emerald-600' : 'text-gray-400'" class="text-sm">
+              {{ aiFeatures.aiDescription ? 'Activo' : 'Inactivo' }}
+            </span>
+            <button
+              @click="toggleAIFeature('aiDescription')"
+              :class="[
+                'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2',
+                aiFeatures.aiDescription ? 'bg-emerald-600' : 'bg-gray-200',
+              ]"
+            >
+              <span class="sr-only">Activar generación de descripciones</span>
+              <span
+                :class="[
+                  'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                  aiFeatures.aiDescription ? 'translate-x-5' : 'translate-x-0',
+                ]"
+              />
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between rounded-lg border border-gray-200 p-4">
+          <div class="flex items-center gap-3">
+            <Icon name="mdi:chat" class="h-5 w-5 text-purple-600" />
+            <div>
+              <p class="font-medium text-gray-900">Chatbot</p>
+              <p class="text-sm text-gray-500">Asistente de chat con IA</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span :class="aiFeatures.aiChatbot ? 'text-emerald-600' : 'text-gray-400'" class="text-sm">
+              {{ aiFeatures.aiChatbot ? 'Activo' : 'Inactivo' }}
+            </span>
+            <button
+              @click="toggleAIFeature('aiChatbot')"
+              :class="[
+                'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2',
+                aiFeatures.aiChatbot ? 'bg-emerald-600' : 'bg-gray-200',
+              ]"
+            >
+              <span class="sr-only">Activar chatbot</span>
+              <span
+                :class="[
+                  'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                  aiFeatures.aiChatbot ? 'translate-x-5' : 'translate-x-0',
+                ]"
+              />
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between rounded-lg border border-gray-200 p-4">
+          <div class="flex items-center gap-3">
+            <Icon name="mdi:lightbulb" class="h-5 w-5 text-purple-600" />
+            <div>
+              <p class="font-medium text-gray-900">Recomendaciones</p>
+              <p class="text-sm text-gray-500">Sistema de recomendación de mascotas</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <span :class="aiFeatures.aiRecommendations ? 'text-emerald-600' : 'text-gray-400'" class="text-sm">
+              {{ aiFeatures.aiRecommendations ? 'Activo' : 'Inactivo' }}
+            </span>
+            <button
+              @click="toggleAIFeature('aiRecommendations')"
+              :class="[
+                'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2',
+                aiFeatures.aiRecommendations ? 'bg-emerald-600' : 'bg-gray-200',
+              ]"
+            >
+              <span class="sr-only">Activar recomendaciones</span>
+              <span
+                :class="[
+                  'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                  aiFeatures.aiRecommendations ? 'translate-x-5' : 'translate-x-0',
+                ]"
+              />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- General Settings -->
     <div class="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
       <h2 class="mb-4 text-lg font-semibold text-gray-900">Ajustes Generales</h2>
@@ -239,6 +348,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { fetchData, setData } from '~/utils/firebase'
+import { useFeatures } from '~/composables/useFeatures'
 
 definePageMeta({
   middleware: ['admin'],
@@ -263,6 +373,19 @@ const maintenanceMode = ref(false)
 
 const savingGeneral = ref(false)
 const savingLimits = ref(false)
+
+// AI Features
+const { features, updateFeatures, fetchFeatures } = useFeatures()
+const aiFeatures = ref({
+  aiDescription: false,
+  aiChatbot: false,
+  aiRecommendations: false,
+  aiContentGenerator: false,
+  aiAdoptionAnalysis: false,
+  aiCertificateGenerator: false,
+  aiTranslation: false,
+  aiStorySummary: false,
+})
 
 // Methods
 const saveGeneralSettings = async () => {
@@ -329,6 +452,18 @@ const clearCache = async (type) => {
   }
 }
 
+const toggleAIFeature = async (featureName) => {
+  try {
+    aiFeatures.value[featureName] = !aiFeatures.value[featureName]
+    await updateFeatures({ [featureName]: aiFeatures.value[featureName] })
+    alert(`Función ${featureName} ${aiFeatures.value[featureName] ? 'activada' : 'desactivada'}`)
+  } catch (err) {
+    console.error('Error al actualizar función IA:', err)
+    alert('Error al actualizar función IA')
+    aiFeatures.value[featureName] = !aiFeatures.value[featureName]
+  }
+}
+
 const loadConfig = async () => {
   try {
     const generalData = await fetchData('config/general')
@@ -344,6 +479,19 @@ const loadConfig = async () => {
     const maintenanceData = await fetchData('config/maintenance')
     if (maintenanceData) {
       maintenanceMode.value = maintenanceData.enabled || false
+    }
+
+    // Load AI features
+    await fetchFeatures()
+    aiFeatures.value = {
+      aiDescription: features.value.aiDescription || false,
+      aiChatbot: features.value.aiChatbot || false,
+      aiRecommendations: features.value.aiRecommendations || false,
+      aiContentGenerator: features.value.aiContentGenerator || false,
+      aiAdoptionAnalysis: features.value.aiAdoptionAnalysis || false,
+      aiCertificateGenerator: features.value.aiCertificateGenerator || false,
+      aiTranslation: features.value.aiTranslation || false,
+      aiStorySummary: features.value.aiStorySummary || false,
     }
   } catch (err) {
     console.error('Error al cargar configuración:', err)

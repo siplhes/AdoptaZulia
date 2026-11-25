@@ -180,7 +180,7 @@ definePageMeta({
 
 const router = useRouter()
 const { user, userProfile, updateProfile, needsProfileCompletion } = useAuth()
-const { uploadFile } = useS3()
+const { uploadFile } = useBlob()
 
 const loading = ref(false)
 const error = ref(null)

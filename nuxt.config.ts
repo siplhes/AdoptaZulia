@@ -1,6 +1,15 @@
 import { defineNuxtConfig } from 'nuxt/config'
 import 'dotenv/config'
 
+// Derive the public Blob host from the read-write token when not explicitly provided.
+// Token format: vercel_blob_rw_<storeId>_<secret>
+const blobStoreId =
+  process.env.BLOB_STORE_ID ||
+  process.env.BLOB_READ_WRITE_TOKEN?.match(/^vercel_blob_rw_([a-z\d]+)_[a-z\d]+$/i)?.[1]?.toLowerCase()
+const blobPublicHostname =
+  process.env.BLOB_PUBLIC_HOSTNAME ||
+  (blobStoreId ? `${blobStoreId}.public.blob.vercel-storage.com` : undefined)
+
 export default defineNuxtConfig({
   compatibilityDate: '2024-11-01',
 
@@ -26,7 +35,8 @@ export default defineNuxtConfig({
   ],
 
   runtimeConfig: {
-    awsSecretKey: process.env.AWS_SECRET_ACCESS_KEY,
+    blobReadWriteToken: process.env.BLOB_READ_WRITE_TOKEN,
+    blobStoreId: process.env.BLOB_STORE_ID,
     cronSecret: process.env.CRON_SECRET,
     autonomaClientId: process.env.AUTONOMA_CLIENT_ID,
     autonomaClientSecret: process.env.AUTONOMA_CLIENT_SECRET,
@@ -35,10 +45,6 @@ export default defineNuxtConfig({
     cerebrasApiKey: process.env.CEREBRAS_API_KEY,
     public: {
       recaptchaSiteKey: process.env.RECAPTCHA_SITE_KEY,
-      awsRegion: process.env.AWS_REGION,
-      awsAccessKey: process.env.AWS_ACCESS_KEY_ID,
-      awsS3BucketName: process.env.AWS_S3_BUCKET_NAME,
-      awsS3BucketDomain: process.env.AWS_S3_BUCKET_DOMAIN,
       baseUrl: process.env.BASE_URL,
       firebase: {
         apiKey: process.env.FIREBASE_API_KEY,
@@ -95,6 +101,12 @@ export default defineNuxtConfig({
         { rel: 'dns-prefetch', href: 'https://fonts.gstatic.com' },
         { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: 'anonymous' },
         { rel: 'dns-prefetch', href: 'https://www.adoptazulia.org.ve' },
+        ...(blobPublicHostname
+          ? [
+              { rel: 'dns-prefetch', href: `https://${blobPublicHostname}` },
+              { rel: 'preconnect', href: `https://${blobPublicHostname}` },
+            ]
+          : []),
       ],
       meta: [
         { charset: 'utf-8' },
@@ -103,7 +115,7 @@ export default defineNuxtConfig({
           name: 'Content-Security-Policy',
           content:
             process.env.NODE_ENV === 'production'
-              ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com https://www.google-analytics.com https://*.vercel-analytics.com https://*.vercel-insights.com https://*.vercel-scripts.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://firebaseio.com https://*.firebaseio.com https://www.google-analytics.com https://*.vercel-analytics.com https://*.vercel-insights.com; frame-src 'self' https://www.paypal.com; object-src 'none';"
+              ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://www.googletagmanager.com https://www.google-analytics.com https://*.vercel-analytics.com https://*.vercel-insights.com https://*.vercel-scripts.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://firebaseio.com https://*.firebaseio.com https://www.google-analytics.com https://*.vercel-analytics.com https://*.vercel-insights.com https://*.blob.vercel-storage.com; frame-src 'self' https://www.paypal.com; object-src 'none';"
               : "default-src 'self' 'unsafe-inline' 'unsafe-eval' *",
         },
       ],
@@ -113,7 +125,7 @@ export default defineNuxtConfig({
     provider: 'ipx',
     quality: 80,
     domains: [
-      process.env.AWS_S3_BUCKET_DOMAIN,
+      blobPublicHostname,
       'img.youtube.com',
       'i.vimeocdn.com',
       'vimeocdn.com',

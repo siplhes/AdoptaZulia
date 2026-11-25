@@ -1,4 +1,4 @@
-import { S3Service } from '~/services/S3Service'
+import { BlobService } from '~/services/BlobService'
 
 export default defineEventHandler(async (event) => {
   try {
@@ -12,15 +12,11 @@ export default defineEventHandler(async (event) => {
     }
     const config = useRuntimeConfig()
 
-    const s3Service = new S3Service({
-      region: config.public.awsRegion,
-      credentials: {
-        accessKeyId: config.public.awsAccessKey,
-        secretAccessKey: config.awsSecretKey,
-      },
-      bucketName: config.public.awsS3BucketName,
+    const blobService = new BlobService({
+      token: config.blobReadWriteToken ? String(config.blobReadWriteToken) : undefined,
+      storeId: config.blobStoreId ? String(config.blobStoreId) : undefined,
     })
-    await s3Service.deleteFile(body.fileUrl)
+    await blobService.deleteFile(body.fileUrl)
     return { success: true }
   } catch (error: any) {
     console.error('Error en el endpoint de eliminación:', error)

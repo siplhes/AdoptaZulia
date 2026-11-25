@@ -42,23 +42,32 @@ export function useImageGen2() {
       return imageCache.get(url)!
     }
 
-    return new Promise((resolve, reject) => {
+    const load = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image()
-
-      // Proxy S3 images to avoid CORS issues
-      let finalUrl = url
-      if (url.includes('s3.') && url.includes('amazonaws.com')) {
-        finalUrl = `/api/proxy-image?url=${encodeURIComponent(url)}`
-      }
-
       img.crossOrigin = 'anonymous'
       img.onload = () => {
         imageCache.set(url, img)
         resolve(img)
       }
       img.onerror = () => reject(new Error(`Failed to load image: ${url}`))
-      img.src = finalUrl
+      img.src = src
     })
+
+    const proxyUrl = `/api/proxy-image?url=${encodeURIComponent(url)}`
+
+    // Legacy S3 always needs the proxy. Vercel Blob supports direct CORS, so try
+    // the CDN first and only pay for the proxy hop if CORS is unavailable.
+    if (url.includes('s3.') && url.includes('amazonaws.com')) {
+      return load(proxyUrl)
+    }
+    if (url.includes('.blob.vercel-storage.com')) {
+      try {
+        return await load(url)
+      } catch {
+        return load(proxyUrl)
+      }
+    }
+    return load(url)
   }
 
   /**

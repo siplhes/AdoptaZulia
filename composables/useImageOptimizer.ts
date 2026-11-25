@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import imageCompression from 'browser-image-compression'
+import { mapWithConcurrency } from '~/utils/concurrency'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -33,11 +34,17 @@ const PRESETS = {
 
 export type PresetName = keyof typeof PRESETS
 
+/**
+ * Reuse the result for the same File + settings. Forms often optimize the same
+ * File twice (preview + submit, or retries), which used to decode/encode it twice.
+ */
+const optimizationCache = new WeakMap<File, Map<string, Promise<OptimizationResult>>>()
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 /**
  * Resize an image via Canvas and encode it to WebP (or another MIME type).
- * Returns a Blob with the chosen MIME type.
+ * Only used as a fallback when the compressor cannot emit the target MIME.
  */
 function canvasConvert(
   src: string,
@@ -97,85 +104,113 @@ function replaceExtension(name: string, ext: string): string {
 // ─── Composable ──────────────────────────────────────────────────────────────
 
 export function useImageOptimizer() {
+  let activeJobs = 0
   const optimizing = ref(false)
   const progress = ref(0)
   const error = ref<string | null>(null)
 
   /**
-   * Full pipeline:
-   * 1. Resize + initial compression via browser-image-compression (supports Web Worker)
-   * 2. Re-encode via Canvas to guarantee the target MIME type (default: WebP)
+   * Single-pass pipeline: browser-image-compression resizes and already encodes
+   * to the target MIME (Web Worker). A canvas pass is only used as a fallback
+   * when the browser ignores `fileType`, avoiding a second decode/encode.
    */
   async function optimizeImage(
     imageFile: File,
     options?: OptimizationOptions
   ): Promise<OptimizationResult> {
-    optimizing.value = true
-    error.value = null
-    progress.value = 0
-
     const originalSize = imageFile.size
     const targetMime: string = options?.fileType ?? 'image/webp'
     const quality = options?.quality ?? 0.82
     const maxDim = options?.maxWidthOrHeight ?? 1920
     const maxSizeMB = options?.maxSizeMB ?? 1
+    const useWebWorker = options?.useWebWorker !== false
+    const preserveExif = options?.preserveExif ?? false
 
-    try {
-      // Step 1 – resize / size-cap with browser-image-compression
-      const step1Options = {
-        maxSizeMB,
-        maxWidthOrHeight: maxDim,
-        useWebWorker: options?.useWebWorker !== false,
-        preserveExif: options?.preserveExif ?? false,
-        // Don't force fileType here; canvas step handles final encoding
-        onProgress: (p: number) => {
-          progress.value = Math.round(p * 0.7) // 0 → 70 %
-        },
-      }
+    const cacheKey = `${maxSizeMB}|${maxDim}|${quality}|${targetMime}|${useWebWorker}|${preserveExif}`
+    let fileCache = optimizationCache.get(imageFile)
+    if (!fileCache) {
+      fileCache = new Map()
+      optimizationCache.set(imageFile, fileCache)
+    }
 
-      const resized = await imageCompression(imageFile, step1Options)
-      progress.value = 70
+    const cached = fileCache.get(cacheKey)
+    if (cached) return cached
 
-      // Step 2 – re-encode to target MIME via Canvas
-      const objectUrl = URL.createObjectURL(resized)
-      const blob = await canvasConvert(objectUrl, maxDim, quality, targetMime)
-      progress.value = 95
+    activeJobs++
+    optimizing.value = true
+    error.value = null
+    progress.value = 0
 
-      // Build File with correct name + MIME
-      const ext = targetMime === 'image/webp'
-        ? 'webp'
-        : targetMime === 'image/jpeg'
-          ? 'jpg'
-          : 'png'
-      const newName = replaceExtension(imageFile.name, ext)
-      const optimizedFile = new File([blob], newName, {
-        type: targetMime,
-        lastModified: Date.now(),
-      })
+    const run = async (): Promise<OptimizationResult> => {
+      try {
+        // Step 1 – resize + compress + encode to the target MIME in one pass
+        const compressed = await imageCompression(imageFile, {
+          maxSizeMB,
+          maxWidthOrHeight: maxDim,
+          useWebWorker,
+          preserveExif,
+          fileType: targetMime,
+          initialQuality: quality,
+          onProgress: (p: number) => {
+            progress.value = Math.round(p * 90) // 0 → 90 %
+          },
+        })
+        progress.value = 90
 
-      const compressedSize = optimizedFile.size
-      const savings = originalSize - compressedSize
-      const savingsPercent = Math.max(0, Math.round((savings / originalSize) * 100))
+        let blob: Blob = compressed
 
-      progress.value = 100
-      optimizing.value = false
+        // Step 2 – fallback only: guarantee the target MIME
+        if (compressed.type !== targetMime) {
+          const objectUrl = URL.createObjectURL(compressed)
+          blob = await canvasConvert(objectUrl, maxDim, quality, targetMime)
+        }
+        progress.value = 96
 
-      return { file: optimizedFile, originalSize, compressedSize, savings, savingsPercent }
-    } catch (err) {
-      console.error('[ImageOptimizer] Error:', err)
-      error.value = err instanceof Error ? err.message : 'Optimization failed'
-      optimizing.value = false
-      progress.value = 0
+        const ext = targetMime === 'image/webp'
+          ? 'webp'
+          : targetMime === 'image/jpeg'
+            ? 'jpg'
+            : 'png'
+        const newName = replaceExtension(imageFile.name, ext)
+        const optimizedFile = new File([blob], newName, {
+          type: targetMime,
+          lastModified: Date.now(),
+        })
 
-      // Graceful fallback – return original file unchanged
-      return {
-        file: imageFile,
-        originalSize,
-        compressedSize: originalSize,
-        savings: 0,
-        savingsPercent: 0,
+        const compressedSize = optimizedFile.size
+        const savings = originalSize - compressedSize
+        const savingsPercent = originalSize > 0
+          ? Math.max(0, Math.round((savings / originalSize) * 100))
+          : 0
+
+        progress.value = 100
+
+        return { file: optimizedFile, originalSize, compressedSize, savings, savingsPercent }
+      } catch (err) {
+        console.error('[ImageOptimizer] Error:', err)
+        error.value = err instanceof Error ? err.message : 'Optimization failed'
+        progress.value = 0
+
+        // Graceful fallback – return original file unchanged
+        return {
+          file: imageFile,
+          originalSize,
+          compressedSize: originalSize,
+          savings: 0,
+          savingsPercent: 0,
+        }
+      } finally {
+        activeJobs--
+        optimizing.value = activeJobs > 0
       }
     }
+
+    const promise = run()
+    fileCache.set(cacheKey, promise)
+    // Never cache failures that returned the original file as a "success"
+    promise.catch(() => fileCache!.delete(cacheKey))
+
+    return promise
   }
 
   /** Apply a named quality preset */
@@ -186,35 +221,25 @@ export function useImageOptimizer() {
     return optimizeImage(imageFile, { ...PRESETS[preset], fileType: 'image/webp' })
   }
 
-  /** Optimize multiple images sequentially */
+  /** Optimize multiple images with bounded concurrency (default 3) */
   async function optimizeImages(
     imageFiles: File[],
     options?: OptimizationOptions
   ): Promise<OptimizationResult[]> {
-    optimizing.value = true
     error.value = null
 
-    const results: OptimizationResult[] = []
     const total = imageFiles.length
+    if (total === 0) return []
 
-    try {
-      for (let i = 0; i < total; i++) {
-        const result = await optimizeImage(imageFiles[i], {
-          ...options,
-          useWebWorker: true,
-        })
-        results.push(result)
-        progress.value = Math.round(((i + 1) / total) * 100)
-      }
+    let done = 0
+    const results = await mapWithConcurrency(imageFiles, 3, async (file) => {
+      const result = await optimizeImage(file, { ...options, useWebWorker: true })
+      done++
+      progress.value = Math.round((done / total) * 100)
+      return result
+    })
 
-      optimizing.value = false
-      return results
-    } catch (err) {
-      console.error('[ImageOptimizer] Batch error:', err)
-      error.value = 'Failed to optimize some images'
-      optimizing.value = false
-      return results
-    }
+    return results
   }
 
   /**
