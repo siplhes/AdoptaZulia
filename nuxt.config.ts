@@ -163,7 +163,7 @@ export default defineNuxtConfig({
       subsets: ['latin'],
       preload: true,
       fallbacks: {
-        'sans-serif': ['system-ui', 'Arial', 'sans-serif'],
+        'sans-serif': ['system-ui', 'Arial'],
       },
     },
   },
