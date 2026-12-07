@@ -40,8 +40,6 @@ export default defineNuxtConfig({
     blobReadWriteToken: process.env.BLOB_READ_WRITE_TOKEN,
     blobStoreId: process.env.BLOB_STORE_ID,
     cronSecret: process.env.CRON_SECRET,
-    autonomaClientId: process.env.AUTONOMA_CLIENT_ID,
-    autonomaClientSecret: process.env.AUTONOMA_CLIENT_SECRET,
     instagramAccessToken: process.env.INSTAGRAM_ACCESS_TOKEN,
     instagramBusinessId: process.env.INSTAGRAM_BUSINESS_ID,
     cerebrasApiKey: process.env.CEREBRAS_API_KEY,
