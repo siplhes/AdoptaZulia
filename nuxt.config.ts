@@ -1,4 +1,5 @@
 import { defineNuxtConfig } from 'nuxt/config'
+import tailwindcss from '@tailwindcss/vite'
 import 'dotenv/config'
 
 // Derive the public Blob host from the read-write token when not explicitly provided.
@@ -28,11 +29,12 @@ export default defineNuxtConfig({
     '@nuxt/image',
     '@nuxt/scripts',
     '@nuxt/test-utils',
-    '@nuxtjs/tailwindcss',
     '@nuxtjs/color-mode',
     'nuxt-vuefire',
     'nuxt-booster',
   ],
+
+  css: ['~/assets/css/tailwind.css'],
 
   runtimeConfig: {
     blobReadWriteToken: process.env.BLOB_READ_WRITE_TOKEN,
@@ -142,6 +144,7 @@ export default defineNuxtConfig({
     },
   },
   vite: {
+    plugins: [tailwindcss()],
     build: {
       chunkSizeWarningLimit: 2000,
     },
@@ -169,6 +172,7 @@ export default defineNuxtConfig({
   },
 
   booster: {
+    disableNuxtFontaine: true,
     detection: {
       performance: true,
       browserSupport: true,

@@ -101,7 +101,6 @@ firebase-adminsdk-*.json
 # Lockfiles - we use pnpm, ignore others
 package-lock.json
 yarn.lock
-pnpm-lock.yaml
 
 reglas
 reglas.json
